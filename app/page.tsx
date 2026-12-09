@@ -33,6 +33,8 @@ import type {
   UploadResponse,
 } from './types';
 import { DEFAULT_SETTINGS } from './types';
+import { chatTitle } from '@/lib/chat-title';
+import { isImeComposing } from '@/lib/keyboard';
 import { summarizeUploads } from '@/lib/upload-summary';
 import {
   DESELECTED_KEY,
@@ -117,10 +119,24 @@ function writeStoredList(key: string, list: string[]): void {
   }
 }
 
+/** One tab's conversation. Tabs live only in this page, so a reload clears them. */
+interface Chat {
+  id: number;
+  messages: Message[];
+  /** The student's own name for the chat; without one it's named after its first question. */
+  name?: string;
+}
+
 export default function Home() {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [chats, setChats] = useState<Chat[]>([{ id: 1, messages: [] }]);
+  const [activeChatId, setActiveChatId] = useState(1);
+  const nextChatId = useRef(2);
+  const [renaming, setRenaming] = useState<{ id: number; value: string } | null>(null);
+  const messages = (chats.find((chat) => chat.id === activeChatId) ?? chats[0]).messages;
   const [input, setInput] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+  // The chat waiting for an answer, or null. One question runs at a time.
+  const [loadingChatId, setLoadingChatId] = useState<number | null>(null);
+  const isLoading = loadingChatId !== null;
   const [documents, setDocuments] = useState<Document[]>([]);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
   // Empty folders kept in this browser: made with "New folder", or emptied by a move.
@@ -146,7 +162,7 @@ export default function Home() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [diagnostics, setDiagnostics] = useState<DiagnosticsResult | null>(null);
   const [settings, setSettings] = useState<ChatSettings>(DEFAULT_SETTINGS);
-  const [expandedSources, setExpandedSources] = useState<Set<number>>(new Set());
+  const [expandedSources, setExpandedSources] = useState<Set<string>>(new Set()); // "chatId:messageIndex"
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   // The latest lists, for code that reads them after an await or from a callback made
@@ -254,6 +270,14 @@ export default function Home() {
     }
   }, [error]);
 
+  const addMessage = (chatId: number, message: Message) => {
+    setChats((prev) =>
+      prev.map((chat) =>
+        chat.id === chatId ? { ...chat, messages: [...chat.messages, message] } : chat,
+      ),
+    );
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!input.trim() || isLoading) return;
@@ -263,9 +287,10 @@ export default function Home() {
     if (scope === null) return;
 
     const userMessage = input.trim();
+    const chatId = activeChatId; // the answer goes here, even if the student switches tabs
     setInput('');
-    setMessages((prev) => [...prev, { role: 'user', content: userMessage }]);
-    setIsLoading(true);
+    addMessage(chatId, { role: 'user', content: userMessage });
+    setLoadingChatId(chatId);
     setError(null);
 
     try {
@@ -286,27 +311,21 @@ export default function Home() {
       }
 
       const data: ChatResponse = await res.json();
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          content: data.answer,
-          sources: data.sources,
-          weakMatches: data.weak_matches,
-        },
-      ]);
+      addMessage(chatId, {
+        role: 'assistant',
+        content: data.answer,
+        sources: data.sources,
+        weakMatches: data.weak_matches,
+      });
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'An error occurred';
       setError(errorMessage);
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          content: 'Sorry, I encountered an error. Please try again.',
-        },
-      ]);
+      addMessage(chatId, {
+        role: 'assistant',
+        content: 'Sorry, I encountered an error. Please try again.',
+      });
     } finally {
-      setIsLoading(false);
+      setLoadingChatId(null);
     }
   };
 
@@ -673,22 +692,43 @@ export default function Home() {
 
   const searchScope = scopeLabel(selectedDocIds, documents.map((d) => d.id), documentsLoaded);
 
+  const switchChat = (id: number) => {
+    setActiveChatId(id);
+    setInput('');
+  };
+
   const handleNewChat = () => {
-    if (messages.length > 0 && !confirm('Start a new chat? Current conversation will be cleared.')) {
+    const id = nextChatId.current++;
+    setChats((prev) => [...prev, { id, messages: [] }]);
+    switchChat(id);
+  };
+
+  const closeChat = (id: number) => {
+    const index = chats.findIndex((chat) => chat.id === id);
+    if (chats[index].messages.length > 0 && !confirm('Close this chat? Its conversation will be lost.')) {
       return;
     }
-    setMessages([]);
-    setInput('');
-    setError(null);
-    setExpandedSources(new Set());
+    let remaining = chats.filter((chat) => chat.id !== id);
+    if (remaining.length === 0) remaining = [{ id: nextChatId.current++, messages: [] }];
+    setChats(remaining);
+    if (id === activeChatId) switchChat(remaining[Math.min(index, remaining.length - 1)].id);
+  };
+
+  // An empty name goes back to the automatic one.
+  const saveName = () => {
+    if (!renaming) return;
+    const name = renaming.value.trim() || undefined;
+    setChats((prev) => prev.map((chat) => (chat.id === renaming.id ? { ...chat, name } : chat)));
+    setRenaming(null);
   };
 
   const toggleSources = (messageIndex: number) => {
+    const key = `${activeChatId}:${messageIndex}`;
     const newExpanded = new Set(expandedSources);
-    if (newExpanded.has(messageIndex)) {
-      newExpanded.delete(messageIndex);
+    if (newExpanded.has(key)) {
+      newExpanded.delete(key);
     } else {
-      newExpanded.add(messageIndex);
+      newExpanded.add(key);
     }
     setExpandedSources(newExpanded);
   };
@@ -971,6 +1011,68 @@ export default function Home() {
             </button>
           </header>
 
+          {/* Chat tabs */}
+          <nav aria-label="Chats" className="flex gap-1 overflow-x-auto bg-columbia-800 px-3">
+            {chats.map((chat) => {
+              const active = chat.id === activeChatId;
+              const first = chat.messages[0]?.content;
+              const title = chat.name ?? (first ? chatTitle(first) : 'New chat');
+              return (
+                <div
+                  key={chat.id}
+                  className={`flex max-w-48 flex-shrink-0 items-center gap-1 rounded-t-lg py-1.5 pl-3 pr-1.5 text-sm ${
+                    active ? 'bg-columbia-50 text-columbia-900 font-semibold' : 'text-columbia-100 hover:bg-columbia-700'
+                  }`}
+                >
+                  {renaming?.id === chat.id ? (
+                    <input
+                      autoFocus
+                      value={renaming.value}
+                      onChange={(e) => setRenaming({ id: chat.id, value: e.target.value })}
+                      onFocus={(e) => e.target.select()}
+                      onBlur={saveName}
+                      onKeyDown={(e) => {
+                        if (isImeComposing(e.nativeEvent)) return;
+                        if (e.key === 'Enter') saveName();
+                        else if (e.key === 'Escape') setRenaming(null);
+                      }}
+                      maxLength={60}
+                      aria-label="Chat name"
+                      className="w-32 rounded bg-white px-1 text-columbia-900 focus:outline-none"
+                    />
+                  ) : (
+                    <button
+                      onClick={() => switchChat(chat.id)}
+                      onDoubleClick={() => setRenaming({ id: chat.id, value: title })}
+                      aria-current={active ? 'page' : undefined}
+                      className="truncate"
+                      title={`${title} (double-click to rename)`}
+                    >
+                      {title}
+                    </button>
+                  )}
+                  <button
+                    onClick={() => closeChat(chat.id)}
+                    disabled={chat.id === loadingChatId}
+                    className="rounded p-0.5 opacity-60 hover:opacity-100 disabled:invisible"
+                    aria-label={`Close chat: ${title}`}
+                    title="Close chat"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              );
+            })}
+            <button
+              onClick={handleNewChat}
+              className="flex-shrink-0 px-2 text-lg text-columbia-100 hover:text-white"
+              title="New Chat"
+              aria-label="New Chat"
+            >
+              +
+            </button>
+          </nav>
+
           {/* Messages */}
           <div className="flex-1 overflow-y-auto p-4 sm:p-6">
             {messages.length === 0 ? (
@@ -1022,7 +1124,7 @@ export default function Home() {
                             onClick={() => toggleSources(i)}
                             className="flex items-center gap-2 text-xs font-semibold text-slate-700 uppercase tracking-wide hover:text-columbia-600 transition-colors w-full"
                           >
-                            {expandedSources.has(i) ? (
+                            {expandedSources.has(`${activeChatId}:${i}`) ? (
                               <ChevronDown className="w-4 h-4 text-columbia-500" />
                             ) : (
                               <ChevronRight className="w-4 h-4 text-columbia-500" />
@@ -1036,7 +1138,7 @@ export default function Home() {
                               matches. Your documents may not answer this question.
                             </p>
                           )}
-                          {expandedSources.has(i) && (
+                          {expandedSources.has(`${activeChatId}:${i}`) && (
                             <div className="space-y-2.5 mt-3">
                               {msg.sources.map((source, j) => (
                                 <div
@@ -1068,7 +1170,7 @@ export default function Home() {
                     </div>
                   </div>
                 ))}
-                {isLoading && (
+                {loadingChatId === activeChatId && (
                   <div className="flex justify-start">
                     <div className="bg-white border border-slate-200 rounded-2xl px-4 py-3 shadow-sm">
                       <div className="flex gap-1.5">
