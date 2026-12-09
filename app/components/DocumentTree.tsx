@@ -194,6 +194,17 @@ export default function DocumentTree({
 
   const tree = useMemo(() => buildTree(documents, folders), [documents, folders]);
 
+  // Open each top-level folder the first time it appears, so the hierarchy shows at a glance.
+  // A folder the student then closes stays closed.
+  const [seenTopFolders, setSeenTopFolders] = useState<Set<string>>(new Set());
+  const newTopFolders = tree.children
+    .filter((node) => node.type === 'folder' && !seenTopFolders.has(node.path))
+    .map((node) => node.path);
+  if (newTopFolders.length > 0) {
+    setSeenTopFolders(new Set([...seenTopFolders, ...newTopFolders]));
+    setExpandedFolders(new Set([...expandedFolders, ...newTopFolders]));
+  }
+
   const expand = (path: string) => {
     if (path) setExpandedFolders((prev) => new Set(prev).add(path));
   };
@@ -399,7 +410,7 @@ export default function DocumentTree({
       className="flex items-center gap-2 px-3 py-2 bg-columbia-50"
       style={{ paddingLeft: `${depth * 1.5 + 0.75}rem` }}
     >
-      <FolderPlus className="w-4 h-4 text-amber-500 flex-shrink-0" />
+      <FolderPlus className="w-4 h-4 text-columbia-500 flex-shrink-0" />
       <NameInput initial="" onSubmit={submitName} onCancel={() => setEditing(null)} />
     </div>
   );
@@ -417,8 +428,8 @@ export default function DocumentTree({
           draggable={!busy}
           onDragStart={(e) => startDrag(e, { kind: 'document', id: doc.id })}
           onDragEnd={endDrag}
-          className={`flex items-center gap-2.5 px-3 py-2.5 hover:bg-columbia-50 group transition-colors ${
-            isSelected ? 'bg-blue-50/50' : 'bg-white'
+          className={`flex items-center gap-2.5 px-3 py-1.5 hover:bg-columbia-50 group transition-colors ${
+            isSelected ? 'bg-columbia-50' : 'bg-white'
           } ${isDragged ? 'opacity-50' : ''}`}
           style={{ paddingLeft }}
         >
@@ -441,9 +452,6 @@ export default function DocumentTree({
               onClick={() => toggleDocument(doc.id)}
             >
               {node.name}
-            </p>
-            <p className="text-xs text-slate-500 font-medium truncate">
-              {doc.chunks} chunk{doc.chunks !== 1 ? 's' : ''} • {doc.filename}
             </p>
           </div>
           <button
@@ -477,7 +485,7 @@ export default function DocumentTree({
             onDragOver={(e) => dragOver(e, node.path)}
             onDragLeave={(e) => dragLeave(e, node.path)}
             onDrop={(e) => drop(e, node.path)}
-            className={`flex items-center gap-2 px-3 py-2.5 cursor-pointer group transition-colors ${
+            className={`flex items-center gap-2 px-3 py-1.5 cursor-pointer group transition-colors ${
               isDropTarget ? 'bg-columbia-100 ring-2 ring-inset ring-columbia-400' : 'bg-white hover:bg-columbia-50'
             }`}
             style={{ paddingLeft }}
@@ -494,15 +502,15 @@ export default function DocumentTree({
                 <ChevronRight className="w-4 h-4 text-slate-600 flex-shrink-0" />
               )}
               {isExpanded ? (
-                <FolderOpen className="w-4 h-4 text-amber-500 flex-shrink-0" />
+                <FolderOpen className="w-4 h-4 text-columbia-500 flex-shrink-0" />
               ) : (
-                <Folder className="w-4 h-4 text-amber-500 flex-shrink-0" />
+                <Folder className="w-4 h-4 text-columbia-500 flex-shrink-0" />
               )}
               {isRenaming ? (
                 <NameInput initial={node.name} onSubmit={submitName} onCancel={() => setEditing(null)} />
               ) : (
                 <span
-                  className="text-sm font-medium text-slate-700 flex-1 truncate"
+                  className="text-sm font-semibold text-columbia-900 flex-1 truncate"
                   title={
                     folderDocIds.length === 0
                       ? 'Empty folder: kept in this browser until you move a document into it'
@@ -564,7 +572,13 @@ export default function DocumentTree({
             )}
           </div>
           {isExpanded && (
-            <div className="divide-y divide-slate-100">
+            <div className="relative">
+              {/* Guide line joining this folder to what's inside it */}
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-y-0 w-px bg-columbia-200"
+                style={{ left: `${depth * 1.5 + 1.25}rem` }}
+              />
               {editing?.mode === 'create' && editing.parent === node.path && createRow(node.path, depth + 1)}
               {node.children.map((child) => renderNode(child, depth + 1))}
             </div>
@@ -582,7 +596,7 @@ export default function DocumentTree({
   // overflow-clip, unlike overflow-hidden, still rounds the corners without becoming the
   // header's scroll container, so the sticky header pins to the sidebar's scrolling.
   return (
-    <div className="border-2 border-slate-300 rounded-lg overflow-clip shadow-sm">
+    <div className="border border-columbia-200 rounded-lg overflow-clip shadow-sm">
       {/* The header doubles as the "top level" drop target while dragging, and stays in
           view while the tree scrolls. It keeps one height either way, so nothing shifts
           under the cursor. */}
@@ -596,7 +610,7 @@ export default function DocumentTree({
             ? dropTarget === TOP_LEVEL
               ? 'bg-columbia-100 border-columbia-400 text-columbia-800'
               : 'bg-columbia-50 border-dashed border-columbia-300 text-columbia-700'
-            : 'bg-slate-50 border-slate-200'
+            : 'bg-columbia-100 border-columbia-200'
         }`}
       >
         {dragged ? (
@@ -626,7 +640,7 @@ export default function DocumentTree({
           </button>
         </div>
       )}
-      <div className="divide-y divide-slate-100">
+      <div className="bg-white py-1">
         {editing?.mode === 'create' && editing.parent === TOP_LEVEL && createRow(TOP_LEVEL, 0)}
         {tree.children.map((child) => renderNode(child, 0))}
       </div>

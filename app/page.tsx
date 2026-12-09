@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   FileText,
+  Folder,
   FolderUp,
   Menu,
   MessageSquarePlus,
@@ -17,6 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDropzone, type DropEvent } from 'react-dropzone';
 import ReactMarkdown from 'react-markdown';
 import DocumentTree from './components/DocumentTree';
+import Panda from './components/Panda';
 import PasswordGate from './components/PasswordGate';
 import SetupDiagnostics from './components/SetupDiagnostics';
 import SettingsModal, { loadSettings } from './components/SettingsModal';
@@ -134,7 +136,10 @@ export default function Home() {
   // Why the last upload failed. Unlike `error`, it stays until dismissed: the fix it
   // describes (e.g. a Public Blob store) takes longer to read than a 5-second banner.
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  // Unpinned, the sidebar is a slim strip that slides out while the pointer is over it.
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarPeek, setSidebarPeek] = useState(false);
+  const sidebarShown = sidebarOpen || sidebarPeek;
   const [sidebarWidth, setSidebarWidth] = useState(320); // Default 320px (was w-80 = 20rem = 320px)
   const [isResizing, setIsResizing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -726,7 +731,7 @@ export default function Home() {
     <PasswordGate>
       <div className="flex flex-col h-screen">
         {diagnostics && !diagnostics.ok && <SetupDiagnostics result={diagnostics} />}
-        <div className="flex flex-1 min-h-0 bg-slate-50">
+        <div className="flex flex-1 min-h-0 bg-columbia-50">
         {/* Error Banner */}
         {error && (
           <div className="fixed top-0 left-0 right-0 z-50 bg-red-500 text-white px-4 py-2 text-center text-sm">
@@ -747,19 +752,51 @@ export default function Home() {
         />
 
         {/* Sidebar */}
-        <aside
-          className="bg-white border-r border-slate-200 flex flex-col overflow-hidden flex-shrink-0 relative"
+        <div
+          className="relative flex-shrink-0"
           style={{
-            width: sidebarOpen ? `${sidebarWidth}px` : '0px',
-            transition: isResizing ? 'none' : 'width 0.3s'
+            width: sidebarOpen ? `${sidebarWidth}px` : '3rem',
+            transition: isResizing ? 'none' : 'width 0.3s',
           }}
         >
-          <div className="p-4 border-b border-slate-200">
+        <aside
+          className={`absolute inset-y-0 left-0 z-30 bg-columbia-50 border-r border-columbia-200 flex flex-col overflow-hidden ${
+            sidebarPeek && !sidebarOpen ? 'shadow-2xl' : ''
+          }`}
+          style={{
+            width: sidebarShown ? `${sidebarWidth}px` : '3rem',
+            transition: isResizing ? 'none' : 'width 0.3s',
+          }}
+          onMouseEnter={() => setSidebarPeek(true)}
+          onMouseLeave={() => setSidebarPeek(false)}
+          onDragEnter={() => setSidebarPeek(true)}
+        >
+          {!sidebarShown && (
+            <button
+              onClick={() => setSidebarOpen(true)}
+              className="absolute inset-0 flex flex-col items-center gap-3 pt-5 text-columbia-700"
+              title="Show documents"
+            >
+              <Folder className="w-5 h-5" />
+              <span className="text-xs font-semibold tracking-wide [writing-mode:vertical-rl]">
+                Documents
+              </span>
+            </button>
+          )}
+          {/* Kept mounted while hidden, so open folders and upload progress survive. */}
+          <div
+            className={`flex h-full flex-col ${sidebarShown ? '' : 'invisible'}`}
+            style={{ width: `${sidebarWidth}px` }}
+          >
+          <div className="p-4 border-b border-columbia-200">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="font-semibold text-slate-800">Documents</h2>
+              <h2 className="font-semibold text-columbia-900">Documents</h2>
               <button
-                onClick={() => setSidebarOpen(false)}
-                className="p-1 hover:bg-slate-100 rounded lg:hidden"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  setSidebarPeek(false);
+                }}
+                className="p-1 hover:bg-columbia-100 rounded lg:hidden"
               >
                 <X className="w-4 h-4 text-slate-500" />
               </button>
@@ -768,16 +805,32 @@ export default function Home() {
             {/* Upload Area */}
             <div
               {...getRootProps()}
-              className={`border-2 border-dashed rounded-lg p-4 text-center cursor-pointer transition-colors
-                ${isDragActive ? 'border-columbia-500 bg-columbia-50' : 'border-slate-300 hover:border-columbia-400 hover:bg-slate-50'}
+              className={`group rounded-2xl border-2 border-dashed px-4 py-5 text-center cursor-pointer transition-all bg-gradient-to-b
+                ${
+                  isDragActive
+                    ? 'border-columbia-600 from-columbia-200 to-columbia-100 scale-[1.02] shadow-md'
+                    : 'border-columbia-300 from-white to-columbia-100 hover:border-columbia-500 hover:shadow-md'
+                }
                 ${uploadsOff ? 'opacity-50 cursor-not-allowed' : ''}`}
             >
               <input {...getInputProps()} />
-              <Upload className="w-6 h-6 mx-auto mb-2 text-slate-400" />
-              <p className="text-sm text-slate-600">
-                {isDragActive ? 'Drop files here' : 'Drag & drop files'}
+              <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-columbia-600 shadow-sm transition-transform group-hover:-translate-y-0.5">
+                <Upload className="w-5 h-5 text-white" />
+              </div>
+              <p className="text-sm font-semibold text-columbia-900">
+                {isDragActive ? 'Drop to upload' : 'Drag & drop files'}
               </p>
-              <p className="text-xs text-slate-400 mt-1">PDF, DOCX, PPTX, TXT, MD, CSV</p>
+              <p className="text-xs text-columbia-700 mt-0.5">or click to browse</p>
+              <div className="mt-3 flex flex-wrap justify-center gap-1">
+                {['PDF', 'DOCX', 'PPTX', 'TXT', 'MD', 'CSV'].map((type) => (
+                  <span
+                    key={type}
+                    className="rounded-full border border-columbia-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-columbia-700"
+                  >
+                    {type}
+                  </span>
+                ))}
+              </div>
             </div>
 
             {/* Folder Upload Button */}
@@ -838,6 +891,8 @@ export default function Home() {
             />
           </div>
 
+          </div>
+
           {/* Resize Handle */}
           {sidebarOpen && (
             <div
@@ -851,22 +906,23 @@ export default function Home() {
             </div>
           )}
         </aside>
+        </div>
 
         {/* Main Chat Area */}
         <main className="flex-1 flex flex-col min-w-0">
           {/* Header */}
-          <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-4 flex items-center gap-4">
+          <header className="bg-columbia-800 px-4 sm:px-6 py-4 flex items-center gap-4">
             <button
               onClick={() => setSidebarOpen(!sidebarOpen)}
-              className="p-2 hover:bg-slate-100 rounded-lg transition-colors"
-              title={sidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+              className="p-2 hover:bg-columbia-700 rounded-lg transition-colors"
+              title={sidebarOpen ? 'Unpin sidebar' : 'Pin sidebar open'}
             >
-              <Menu className="w-5 h-5 text-slate-600" />
+              <Menu className="w-5 h-5 text-white" />
             </button>
             <div className="flex-1">
-              <h1 className="text-xl font-semibold text-slate-800">MBA Copilot</h1>
+              <h1 className="text-xl font-semibold text-white">MBA Copilot</h1>
               <div className="flex items-center gap-3">
-                <p className="text-sm text-slate-500 hidden sm:block">
+                <p className="text-sm text-columbia-100 hidden sm:block">
                   Searching {searchScope}
                 </p>
                 {messages.length > 0 && (
@@ -886,10 +942,10 @@ export default function Home() {
                     <span
                       className={`text-xs font-medium ${
                         tokenStats.percentage > 80
-                          ? 'text-red-600'
+                          ? 'text-red-300'
                           : tokenStats.percentage > 50
-                          ? 'text-yellow-600'
-                          : 'text-slate-500'
+                          ? 'text-yellow-300'
+                          : 'text-columbia-100'
                       }`}
                       title={`${tokenStats.totalTokens.toLocaleString()} / ${tokenStats.contextLimit.toLocaleString()} tokens`}
                     >
@@ -901,17 +957,17 @@ export default function Home() {
             </div>
             <button
               onClick={handleNewChat}
-              className="p-2 hover:bg-slate-100 rounded-lg transition-colors"
+              className="p-2 hover:bg-columbia-700 rounded-lg transition-colors"
               title="New Chat"
             >
-              <MessageSquarePlus className="w-5 h-5 text-slate-600" />
+              <MessageSquarePlus className="w-5 h-5 text-white" />
             </button>
             <button
               onClick={() => setSettingsOpen(true)}
-              className="p-2 hover:bg-slate-100 rounded-lg transition-colors"
+              className="p-2 hover:bg-columbia-700 rounded-lg transition-colors"
               title="Settings"
             >
-              <Settings className="w-5 h-5 text-slate-600" />
+              <Settings className="w-5 h-5 text-white" />
             </button>
           </header>
 
@@ -932,7 +988,7 @@ export default function Home() {
                     <button
                       key={i}
                       onClick={() => setInput(q)}
-                      className="p-3 text-left text-sm text-slate-600 bg-white border border-slate-200 rounded-lg hover:border-columbia-400 hover:bg-columbia-50 transition-colors"
+                      className="p-3 text-left text-sm text-columbia-900 bg-white border border-columbia-200 rounded-lg hover:border-columbia-400 hover:bg-columbia-50 transition-colors"
                     >
                       {q}
                     </button>
@@ -1029,8 +1085,9 @@ export default function Home() {
           </div>
 
           {/* Input */}
-          <div className="border-t border-slate-200 bg-white p-4">
+          <div className="border-t border-columbia-200 bg-white p-4">
             <form onSubmit={handleSubmit} className="max-w-3xl mx-auto flex gap-3">
+              <div className="relative flex-1">
               <input
                 type="text"
                 value={input}
@@ -1044,13 +1101,15 @@ export default function Home() {
                         ? 'No documents ticked: tick one in the sidebar to search it...'
                         : `Ask about ${searchScope}...`
                 }
-                className="flex-1 px-4 py-3 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-columbia-500 focus:border-transparent transition-shadow"
+                className="w-full pl-5 pr-14 py-3 border border-columbia-200 rounded-full shadow-sm focus:outline-none focus:ring-2 focus:ring-columbia-500 focus:border-transparent transition-shadow"
                 disabled={isLoading}
               />
+              <Panda className="pointer-events-none absolute right-3 top-1/2 h-8 w-8 -translate-y-1/2" />
+              </div>
               <button
                 type="submit"
                 disabled={!input.trim() || isLoading || !documentsLoaded}
-                className="px-4 py-3 bg-columbia-600 text-white rounded-xl hover:bg-columbia-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="px-4 py-3 bg-columbia-600 text-white rounded-full shadow-sm hover:bg-columbia-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 title={documentsLoaded ? 'Send message' : 'Waiting for your documents to load'}
               >
                 <Send className="w-5 h-5" />
